@@ -1,0 +1,12 @@
+{
+  "name": "thread-pins",
+  "interface": { "displayName": "Thread Pins" },
+  "plugins": [
+    {
+      "name": "thread-pins",
+      "source": { "source": "local", "path": "./plugins/thread-pins" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

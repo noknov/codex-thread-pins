@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thread Pins</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f5f3f9;
+      --card: #fff;
+      --ink: #211d2e;
+      --muted: #625a71;
+      --line: #e4dfed;
+      --accent: #5838ac;
+      --wash: #efe9ff;
+      --shadow: 0 2px 5px #24153906;
+      font: 14px/1.55 system-ui, sans-serif;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page: #17151f;
+      --card: #211e2c;
+      --ink: #f3effc;
+      --muted: #bcb2ce;
+      --line: #373143;
+      --accent: #ccb8ff;
+      --wash: #342753;
+      --shadow: 0 2px 5px #0002;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--ink); background: var(--page); }
+    main { max-width: 650px; margin: 0 auto; padding: 24px clamp(16px, 5vw, 36px) 28px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1, h2, h3, p, blockquote { margin: 0; }
+    h1 { font-size: 21px; font-weight: 680; letter-spacing: -.04em; }
+    h2 { font-size: 17px; line-height: 1.35; font-weight: 680; letter-spacing: -.02em; }
+    h3 { font-size: 14px; }
+    .brand {
+      flex: 0 0 38px; height: 38px; display: grid; place-items: center;
+      background: var(--wash); color: var(--accent); border-radius: 11px;
+    }
+    .pin-icon {
+      width: 15px; height: 19px; background: currentColor; transform: rotate(36deg);
+      clip-path: polygon(16% 0, 84% 0, 84% 12%, 72% 12%, 72% 44%, 94% 59%,
+        94% 70%, 57% 70%, 50% 100%, 43% 70%, 6% 70%, 6% 59%, 28% 44%, 28% 12%, 16% 12%);
+    }
+    .subtitle, .muted, time, #status, .change { color: var(--muted); }
+    .subtitle, time, .change, #status { font-size: 12px; }
+    button {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      font: inherit; font-size: 12px; font-weight: 600; border-radius: 8px;
+      padding: 6px 10px; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button:disabled { cursor: wait; opacity: .55; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #refresh { margin-left: auto; }
+    #status:empty { display: none; }
+    #status { margin: 0 0 12px; overflow-wrap: anywhere; }
+    #cards { display: grid; gap: 12px; }
+    .card, .empty {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 14px; box-shadow: var(--shadow); padding: 16px;
+      overflow-wrap: anywhere;
+    }
+    .empty { display: grid; gap: 5px; }
+    .card-top, .card-footer, .revision-top {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 14px;
+    }
+    .revision {
+      white-space: nowrap; font-size: 11px; font-weight: 650; color: var(--accent);
+      background: var(--wash); border-radius: 999px; padding: 2px 8px;
+    }
+    .conclusion, blockquote, .change { white-space: pre-wrap; }
+    .conclusion { margin: 9px 0 12px; }
+    .change { margin-bottom: 12px; }
+    .card-footer { align-items: center; margin-top: 13px; flex-wrap: wrap; }
+    details { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+    summary { cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 650; }
+    blockquote {
+      margin-top: 8px; padding: 8px 11px; background: var(--page);
+      border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0;
+    }
+    .history { margin-top: 8px; }
+    .history-entry { background: var(--page); border-radius: 8px; padding: 9px 11px; margin-bottom: 6px; }
+    .history-entry .conclusion { margin: 5px 0 0; }
+    .history-entry .change { margin: 3px 0 0; }
+    #more { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand" aria-hidden="true"><span class="pin-icon"></span></span>
+      <div>
+        <h1>Thread Pins</h1>
+        <p class="subtitle">Key findings in this conversation</p>
+      </div>
+      <button id="refresh" type="button" disabled>Refresh</button>
+    </header>
+    <p id="status" role="status">Connecting to Codex…</p>
+    <section id="cards" aria-label="Pinned findings"></section>
+    <button id="more" type="button" hidden>Load more pins</button>
+  </main>
+  <script>
+    "use strict";
+    const cards = document.querySelector("#cards");
+    const status = document.querySelector("#status");
+    const refresh = document.querySelector("#refresh");
+    const more = document.querySelector("#more");
+    const pending = new Map();
+    const pinIds = new Set();
+    let requestId = 0;
+    let nextOffset = null;
+    let hostOrigin;
+    let threadId;
+    let initialResultReceived = false;
+
+    function send(method, params, id) {
+      const message = { jsonrpc: "2.0", method, params };
+      if (id !== undefined) message.id = id;
+      window.parent.postMessage(message, hostOrigin || "*");
+    }
+
+    function request(method, params) {
+      return new Promise((resolve, reject) => {
+        const id = ++requestId;
+        const timeout = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error("Codex did not respond. Try refreshing the panel."));
+        }, 10000);
+        pending.set(id, { resolve, reject, timeout });
+        send(method, params, id);
+      });
+    }
+
+    function element(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+
+    function setTheme(context) {
+      if (context?.theme === "light" || context?.theme === "dark") {
+        document.documentElement.dataset.theme = context.theme;
+      }
+    }
+
+    function unpack(result) {
+      if (result?.isError) throw new Error(result.content?.[0]?.text || "Thread Pins could not load.");
+      if (result?.structuredContent) return result.structuredContent;
+      const payload = result?.content?.find((block) => block.type === "text");
+      if (payload?.text) return JSON.parse(payload.text);
+      throw new Error("Codex did not return pins for this conversation.");
+    }
+
+    function renderResult(data, append = false) {
+      threadId = data.thread_id;
+      if (!append) {
+        cards.replaceChildren();
+        pinIds.clear();
+      }
+      const pins = data.pins ?? (data.pin ? [data.pin] : []);
+      if (!pins.length && !append) {
+        const empty = element("div", "empty");
+        empty.append(
+          element("h2", "", "No pins yet"),
+          element("p", "muted", "Ask Codex to pin a finding you want to come back to.")
+        );
+        cards.append(empty);
+      }
+      for (const pin of pins) {
+        if (!pinIds.has(pin.id)) {
+          pinIds.add(pin.id);
+          cards.append(renderCard(pin, data.source_url));
+        }
+      }
+      nextOffset = data.pins ? data.next_offset : null;
+      more.hidden = nextOffset == null;
+      status.textContent = "";
+    }
+
+    function renderCard(pin, sourceUrl) {
+      const card = element("article", "card");
+      const top = element("div", "card-top");
+      top.append(element("h2", "", pin.title), element("span", "revision", "Rev " + pin.revision));
+      card.append(top, element("p", "conclusion", pin.conclusion));
+      if (pin.change_note) card.append(element("p", "change", pin.change_note));
+
+      const excerpt = element("details");
+      excerpt.append(element("summary", "", "Original excerpt"), element("blockquote", "", pin.source_excerpt));
+      card.append(excerpt);
+
+      if (pin.revision > 1) {
+        const history = element("details");
+        const revisions = element("div", "history");
+        history.append(element("summary", "", "Revision history"), revisions);
+        history.addEventListener("toggle", () => {
+          if (history.open && !revisions.hasChildNodes()) loadHistory(pin.id, revisions);
+        });
+        card.append(history);
+      }
+
+      const footer = element("div", "card-footer");
+      const updated = new Date(pin.updated_at);
+      const time = element("time", "", "Updated " + updated.toLocaleDateString(undefined, { dateStyle: "medium" }));
+      time.dateTime = pin.updated_at;
+      footer.append(time);
+      if (/^codex:\/\/threads\/[a-f0-9-]{36}$/i.test(sourceUrl)) {
+        const open = element("button", "", "Open source thread");
+        open.addEventListener("click", async () => {
+          try {
+            const result = await request("ui/open-link", { url: sourceUrl });
+            if (result?.isError) throw new Error("Link denied");
+          } catch {
+            status.textContent = "Open in Codex manually: " + sourceUrl;
+          }
+        });
+        footer.append(open);
+      }
+      card.append(footer);
+      return card;
+    }
+
+    async function loadHistory(pinId, target, offset = 0) {
+      const loading = element("p", "muted", "Loading revisions…");
+      target.append(loading);
+      try {
+        const data = await readPins({ pin_id: pinId, offset });
+        for (const revision of data.revisions) {
+          const entry = element("div", "history-entry");
+          const heading = element("div", "revision-top");
+          heading.append(element("h3", "", revision.title),
+            element("span", "revision", "Rev " + revision.revision));
+          entry.append(heading, element("p", "conclusion", revision.conclusion));
+          if (revision.change_note) entry.append(element("p", "change", revision.change_note));
+          target.append(entry);
+        }
+        if (data.next_offset != null) {
+          const older = element("button", "", "Load older revisions");
+          older.addEventListener("click", () => {
+            older.remove();
+            loadHistory(pinId, target, data.next_offset);
+          });
+          target.append(older);
+        }
+      } catch (error) {
+        const retry = element("button", "", "Retry revisions");
+        const message = element("p", "muted", error.message);
+        retry.addEventListener("click", () => {
+          message.remove();
+          retry.remove();
+          loadHistory(pinId, target, offset);
+        });
+        target.append(message, retry);
+      } finally {
+        loading.remove();
+      }
+    }
+
+    async function readPins(args) {
+      return unpack(await request("tools/call", {
+        name: "list_pins", arguments: threadId ? { ...args, thread_id: threadId } : args
+      }));
+    }
+
+    async function loadPage(offset = 0) {
+      refresh.disabled = more.disabled = true;
+      try {
+        renderResult(await readPins({ offset }), offset > 0);
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        refresh.disabled = more.disabled = false;
+      }
+    }
+
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent || (hostOrigin && event.origin !== hostOrigin)) return;
+      const message = event.data;
+      if (message?.jsonrpc !== "2.0") return;
+      if (pending.has(message.id)) {
+        if (!hostOrigin && message.id === 1 && event.origin !== "null") hostOrigin = event.origin;
+        const call = pending.get(message.id);
+        pending.delete(message.id);
+        clearTimeout(call.timeout);
+        if (message.error) call.reject(new Error(message.error.message));
+        else call.resolve(message.result);
+      } else if (message.method === "ui/notifications/tool-result") {
+        initialResultReceived = true;
+        try {
+          renderResult(unpack(message.params));
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      } else if (message.method === "ui/resource-teardown") {
+        window.parent.postMessage(
+          { jsonrpc: "2.0", id: message.id, result: {} }, hostOrigin || "*"
+        );
+      } else if (message.method === "ui/notifications/host-context-changed") {
+        setTheme(message.params);
+      }
+    });
+
+    refresh.addEventListener("click", () => loadPage());
+    more.addEventListener("click", () => loadPage(nextOffset));
+
+    request("ui/initialize", {
+      appInfo: { name: "thread-pins", version: "0.1.0" },
+      appCapabilities: {},
+      protocolVersion: "2026-01-26"
+    }).then((result) => {
+      setTheme(result.hostContext);
+      send("ui/notifications/initialized", {});
+      refresh.disabled = false;
+      if (!initialResultReceived) loadPage();
+      new ResizeObserver(() => {
+        send("ui/notifications/size-changed", {
+          width: document.body.scrollWidth, height: document.body.scrollHeight
+        });
+      }).observe(document.body);
+    }).catch((error) => { status.textContent = error.message; });
+  </script>
+</body>
+</html>
