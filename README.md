@@ -1,14 +1,14 @@
 # Thread Pins for Codex
 
-**Pin the conclusions you’ll want to find again.** Thread Pins gives each Codex conversation its own set of cards for findings, decisions, and longer analyses. Codex can revise a card as the evidence changes, while the original excerpt and earlier revisions stay available.
+Thread Pins lets you save findings from a Codex conversation and revise them as you learn more. Each pin keeps its current conclusion, the original excerpt, and earlier revisions.
 
-![Thread Pins overview showing a Codex conversation alongside two pinned findings](docs/images/thread-pins-overview.webp)
+![Thread Pins cover illustration with three violet cards suspended from a pin](docs/images/thread-pins-overview.webp)
 
-[Install](#install) · [Try it](#try-it) · [Compatibility](#compatibility) · [Development](#development)
+[Install](#install) · [Use Thread Pins](#use-thread-pins) · [How it works](#how-it-works) · [Development](#development)
 
 ## Install
 
-You’ll need the ChatGPT desktop app with local Codex, the Codex CLI, and **Python 3.10 or later**. The plugin server runs with the Python standard library.
+Use the ChatGPT desktop app with local Codex, the Codex CLI, and Python 3.10 or later.
 
 ```sh
 codex plugin marketplace add noknov/codex-thread-pins
@@ -16,34 +16,37 @@ codex plugin marketplace add noknov/codex-thread-pins
 
 Open **Plugins** in the desktop app, choose the **Thread Pins** marketplace, and install **Thread Pins**. If the marketplace was just added, restart the desktop app and open a local Codex conversation.
 
-## Try it
+## Use Thread Pins
 
-| When | Ask Codex |
+Ask Codex to pin a finding, revise an existing pin, or list the pins for this conversation. On desktop builds that support plugin thread tabs, open **Pins** beside the conversation. If the panel is already open when Codex saves a change, click **Refresh**.
+
+### Read the original excerpt
+
+Expand **Original excerpt** to read the saved quote. **Open source thread** opens the conversation. If the desktop host declines the link request, the panel displays the address.
+
+![Light-mode Pins panel with two cards and the first card's original excerpt expanded](docs/images/source-excerpt.webp)
+
+### Review changes to a pin
+
+Expand **Revision history** to see earlier conclusions and the reason for each update. You can also ask Codex for the latest version of a pin in the conversation.
+
+![Dark-mode Pins panel with a revised conclusion and two versions in its history](docs/images/revision-history.webp)
+
+The panel images use sample findings and show the actual UI in a browser test host. Source links currently open at the conversation level. [Desktop deep links](https://learn.chatgpt.com/docs/app/commands#deep-links) · [Message navigation request](https://github.com/openai/codex/issues/30790)
+
+## How it works
+
+Codex uses its configured model to write the title, conclusion, and revision notes. It passes that text to the plugin's tools. The plugin stores and displays the text.
+
+Codex starts the tool process on the local host and communicates with it over stdio. MCP is the protocol Codex uses to discover and call the tools and load the panel. The process uses the Python standard library, writes to local SQLite, and opens no listening port or model connection.
+
+| Tool | Behavior |
 | --- | --- |
-| A finding should guide later work | “Pin the retry analysis, including the evidence and recommended fix.” |
-| New evidence changes the conclusion | “Update the retry pin. Replay traces ruled out connection pool saturation.” |
-| You want to return to the current findings | “List the pins in this conversation.” |
+| `create_pin` | Stores a new pin with its original excerpt in the current thread. |
+| `update_pin` | Saves a revision and checks that the card has not changed since it was read. |
+| `list_pins` | Lists the thread's pins or reads one pin's revision history. Also supplies the Pins panel. |
 
-Open **Pins** from the conversation’s side panel on a desktop build that supports plugin thread tabs. Expand **Original excerpt** to read the text captured when the card was created, or **Revision history** to see earlier conclusions and why they changed. Use **Refresh** after Codex saves a change while the panel is open.
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/source-excerpt.webp" alt="Light-mode pin with its original excerpt expanded"></td>
-    <td width="50%"><img src="docs/images/revision-history.webp" alt="Dark-mode pin showing revisions 2 and 1 with their conclusions"></td>
-  </tr>
-  <tr>
-    <td align="center">Original excerpt · light mode</td>
-    <td align="center">Revision history · dark mode</td>
-  </tr>
-</table>
-
-The images show the plugin panel rendered with example data.
-
-## Compatibility
-
-- **Local Codex.** The plugin bundles a local MCP server. The three tools return text as well as card data, so you can still ask Codex to list and revise pins on clients that lack the panel.
-- **Source navigation.** **Open source thread** uses Codex’s documented thread link. If the host blocks the link from the panel, the address is displayed for manual opening. You can read the saved excerpt on the card. Precise message-level navigation depends on a future Codex API. [Desktop deep links](https://learn.chatgpt.com/docs/app/commands#deep-links) · [Message navigation request](https://github.com/openai/codex/issues/30790)
-- **Local storage.** Pins live in SQLite under `~/.codex/thread-pins/` by default. The MCP server honors `CODEX_HOME` when it’s present in its process environment. The plugin has no hosted service and sends no network requests itself.
+The tools also return text, so Codex clients without the panel can use them. The database defaults to `~/.codex/thread-pins/pins.sqlite3`. If the process receives `CODEX_HOME`, it uses the `thread-pins` directory there.
 
 ## Development
 
@@ -54,12 +57,6 @@ python3 -m unittest discover -s tests -v
 codex plugin marketplace add .
 ```
 
-| MCP tool | What it does |
-| --- | --- |
-| `create_pin` | Saves a title, conclusion, and verbatim excerpt for the current thread. |
-| `update_pin` | Revises an existing card, records the reason, and checks the expected revision before saving. |
-| `list_pins` | Lists the thread’s cards or loads one card’s revision history. Also provides the Pins panel. |
-
-Tests cover the stdio protocol, persistence, thread isolation, duplicate creation, pagination, and concurrent revisions. For standalone testing, set `THREAD_PINS_DB` to a temporary SQLite path in the MCP server’s environment.
+Set `THREAD_PINS_DB` in the tool process environment to use a separate SQLite database while testing.
 
 [MIT license](LICENSE)

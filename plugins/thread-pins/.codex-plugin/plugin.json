@@ -1,13 +1,13 @@
 {
   "name": "thread-pins",
   "version": "0.1.0",
-  "description": "Pin key findings in a Codex thread and revise them as the evidence changes.",
+  "description": "Save findings and their revisions in a Codex conversation.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "requires_local_executor": true,
   "interface": {
     "displayName": "Thread Pins",
-    "shortDescription": "Keep key findings within reach.",
+    "shortDescription": "Save and revise conversation findings.",
     "category": "Productivity"
   }
 }
